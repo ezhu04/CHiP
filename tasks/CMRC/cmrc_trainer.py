@@ -12,21 +12,32 @@ import argparse
 import collections
 import json
 import os
+import sys
+
+# Add project root to Python path
+REPO_PATH = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO_PATH not in sys.path:
+    sys.path.insert(0, REPO_PATH)
 
 import pytorch_lightning as pl
 import torch
 from pytorch_lightning import Trainer
 from pytorch_lightning.callbacks.model_checkpoint import ModelCheckpoint
 from pytorch_lightning.loggers import TensorBoardLogger
+from pytorch_lightning.strategies import DDPStrategy
 from tokenizers import BertWordPieceTokenizer
 from torch.utils.data.dataloader import DataLoader
-from transformers import AdamW, BertConfig, get_linear_schedule_with_warmup
+from transformers import BertConfig, get_linear_schedule_with_warmup
+from torch.optim import AdamW
 
 from datasets.cmrc_2018_dataset import CMRC2018Dataset
 from models.modeling_glycebert import GlyceBertForQuestionAnswering
 from utils.random_seed import set_random_seed
 
 set_random_seed(2333)
+# set_random_seed(0)
+# set_random_seed(42)
+
 RawResult = collections.namedtuple("RawResult",
                                    ["unique_id", "start_logits", "end_logits"])
 
@@ -42,15 +53,24 @@ class CMRCTask(pl.LightningModule):
         self.args = args
         if isinstance(args, argparse.Namespace):
             self.save_hyperparameters(args)
+        
         self.bert_dir = args.bert_path
-        self.bert_config = BertConfig.from_pretrained(self.bert_dir, output_hidden_states=False)
-        self.model = GlyceBertForQuestionAnswering.from_pretrained(self.bert_dir)
+
+        if args.use_pretrained:
+            self.bert_config = BertConfig.from_pretrained(self.bert_dir, output_hidden_states=False)
+            self.model = GlyceBertForQuestionAnswering.from_pretrained(self.bert_dir)
+        else:
+            self.bert_config = BertConfig.from_json_file(self.bert_dir + "/config.json")
+            self.model = GlyceBertForQuestionAnswering(self.bert_config)
+
         self.tokenizer = BertWordPieceTokenizer(os.path.join(self.args.bert_path, "vocab.txt"))
 
         gpus_string = self.args.gpus if not self.args.gpus.endswith(',') else self.args.gpus[:-1]
         self.num_gpus = len(gpus_string.split(","))
         self.query_map = {}
         self.result = {}
+
+        self.validation_step_outputs = []
 
     def configure_optimizers(self):
         """Prepare optimizer and schedule (linear warmup and decay)"""
@@ -101,13 +121,15 @@ class CMRCTask(pl.LightningModule):
         """"""
         output = self.compute_loss_and_acc(batch)
         loss = output[0]
+        self.log("val_loss", loss, prog_bar=True, sync_dist=True)
+
+        self.validation_step_outputs.append(loss)
         return {'val_loss': loss}
 
-    def validation_epoch_end(self, outputs):
-        """"""
-        avg_loss = torch.stack([x['val_loss'] for x in outputs]).mean()
+    def on_validation_epoch_end(self):
+        avg_loss = torch.stack(self.validation_step_outputs).mean()
         tensorboard_logs = {'val_loss': avg_loss}
-        print(avg_loss)
+        self.validation_step_outputs.clear()
         return {'val_loss': avg_loss, 'log': tensorboard_logs}
 
     def train_dataloader(self) -> DataLoader:
@@ -143,14 +165,19 @@ def get_parser():
     parser.add_argument("--save_path", required=True, type=str, help="train data path")
     parser.add_argument("--save_topk", default=1, type=int, help="save topk checkpoint")
     parser.add_argument("--warmup_proporation", default=0.01, type=float, help="warmup proporation")
+    
+    parser.add_argument("--gpus", type=str, default=None, help="GPUs to use (e.g., '0,1,2,3')")
+    parser.add_argument("--max_epochs", type=int, default=None, help="Maximum number of epochs")
+    parser.add_argument("--val_check_interval", type=float, default=None, help="How often to check validation set")
+    parser.add_argument("--accumulate_grad_batches", type=int, default=1, help="Number of batches to accumulate gradients")
+    parser.add_argument("--use_pretrained", type=bool, default=False, help="Whether or not we want to use a pretrained model")
+
     return parser
 
 
 def main():
-    """main"""
-    parser = get_parser()
-    parser = Trainer.add_argparse_args(parser)
-    args = parser.parse_args()
+    """main"""    
+    args = get_parser().parse_args()
 
     if not os.path.exists(args.save_path):
         os.mkdir(args.save_path)
@@ -158,7 +185,8 @@ def main():
     model = CMRCTask(args)
 
     checkpoint_callback = ModelCheckpoint(
-        filepath=os.path.join(args.save_path, 'checkpoint', '{epoch}-{val_loss:.4f}'),
+        dirpath=os.path.join(args.save_path, 'checkpoint'),
+        filename='{epoch}-{val_loss:.4f}',
         save_top_k=args.save_topk,
         save_last=False,
         monitor="val_loss",
@@ -172,13 +200,18 @@ def main():
     # save args
     with open(os.path.join(args.save_path, 'checkpoint', "args.json"), 'w') as f:
         args_dict = args.__dict__
-        del args_dict['tpu_cores']
         json.dump(args_dict, f, indent=4)
 
-    trainer = Trainer.from_argparse_args(args,
-                                         checkpoint_callback=checkpoint_callback,
-                                         distributed_backend="ddp",
-                                         logger=logger)
+    trainer = pl.Trainer(
+        accelerator='gpu',
+        devices=args.gpus,
+        max_epochs=args.max_epochs if hasattr(args, 'max_epochs') else None,
+        strategy=DDPStrategy(find_unused_parameters=True),
+        val_check_interval=args.val_check_interval if hasattr(args, 'val_check_interval') else None,
+        accumulate_grad_batches=args.accumulate_grad_batches if hasattr(args, 'accumulate_grad_batches') else None,
+        callbacks=[checkpoint_callback],
+        logger=logger
+    )
 
     trainer.fit(model)
 

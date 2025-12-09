@@ -12,7 +12,7 @@ import argparse
 import json
 import os
 
-from tasks.CMRC.processor import read_squad_examples, convert_examples_to_features
+from processor import read_squad_examples, convert_examples_to_features
 
 
 def extract_data(samples):

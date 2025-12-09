@@ -12,6 +12,14 @@ import argparse
 import collections
 import os
 
+import sys
+
+# Add project root to Python path
+REPO_PATH = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO_PATH not in sys.path:
+        sys.path.insert(0, REPO_PATH)
+
+
 import pytorch_lightning as pl
 import torch
 from pytorch_lightning import Trainer
@@ -25,9 +33,13 @@ from tasks.CMRC.processor import write_predictions
 from utils.random_seed import set_random_seed
 
 set_random_seed(2333)
+# set_random_seed(0)
+# set_random_seed(42)
+
 RawResult = collections.namedtuple("RawResult",
                                    ["unique_id", "start_logits", "end_logits"])
 
+import sys
 
 class CMRCTask(pl.LightningModule):
 
@@ -41,8 +53,14 @@ class CMRCTask(pl.LightningModule):
         if isinstance(args, argparse.Namespace):
             self.save_hyperparameters(args)
         self.bert_dir = args.bert_path
-        self.bert_config = BertConfig.from_pretrained(self.bert_dir, output_hidden_states=False)
-        self.model = GlyceBertForQuestionAnswering.from_pretrained(self.bert_dir)
+
+        if args.use_pretrained:
+            self.bert_config = BertConfig.from_pretrained(self.bert_dir, output_hidden_states=False)
+            self.model = GlyceBertForQuestionAnswering.from_pretrained(self.bert_dir)
+        else:
+            self.bert_config = BertConfig.from_json_file(self.bert_dir + "/config.json")
+            self.model = GlyceBertForQuestionAnswering(self.bert_config)
+
         self.tokenizer = BertWordPieceTokenizer(os.path.join(self.args.bert_path, "vocab.txt"))
 
         gpus_string = self.args.gpus if not self.args.gpus.endswith(',') else self.args.gpus[:-1]
@@ -50,6 +68,8 @@ class CMRCTask(pl.LightningModule):
         self.query_map = {}
         self.result = {}
         self.all_results = []
+
+        self.test_step_outputs = []
 
     def compute_loss_and_acc(self, batch):
         input_ids, pinyin_ids, input_mask, span_mask, segment_ids, unique_ids, indexes = batch
@@ -89,7 +109,7 @@ class CMRCTask(pl.LightningModule):
 
         return {'test_loss': 0}
 
-    def test_epoch_end(self, outputs):
+    def on_test_epoch_end(self):
         eval_examples = self.dataset.examples
         eval_features = self.dataset.samples
         all_results = self.all_results
@@ -123,18 +143,21 @@ def get_parser():
     parser.add_argument("--task", default='cmrc', type=str, help="checkpoint path")
     parser.add_argument("--pretrain_checkpoint", default="", type=str, help="train data path")
     parser.add_argument("--warmup_proporation", default=0.01, type=float, help="warmup proporation")
+
+    parser.add_argument("--gpus", type=str, default=None, help="GPUs to use (e.g., '0,1,2,3')")
+    parser.add_argument("--use_pretrained", type=bool, default=False, help="Whether or not we want to use a pretrained model")
     return parser
 
 
 def evaluate():
     parser = get_parser()
-    parser = Trainer.add_argparse_args(parser)
     args = parser.parse_args()
 
     model = CMRCTask(args)
     checkpoint = torch.load(args.pretrain_checkpoint, map_location=torch.device('cpu'))
     model.load_state_dict(checkpoint['state_dict'])
-    trainer = Trainer.from_argparse_args(args, distributed_backend="ddp")
+
+    trainer = Trainer()
     trainer.test(model)
 
 

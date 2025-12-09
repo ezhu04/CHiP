@@ -13,6 +13,14 @@ import argparse
 import json
 import re
 import sys
+
+import os
+# Add project root to Python path
+REPO_PATH = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO_PATH not in sys.path:
+        sys.path.insert(0, REPO_PATH)
+
+
 from collections import OrderedDict
 
 import nltk
@@ -134,12 +142,14 @@ def calc_em_score(answers, prediction):
 
 
 if __name__ == '__main__':
+    nltk.download('punkt_tab')
+    
     parser = argparse.ArgumentParser(description='Evaluation Script for CMRC 2018')
     parser.add_argument('--dataset_file',
-                        default="/data/nfsdata2/sunzijun/squad-style-data/dev.json",
+                        default="data/CMRC-2018/train/trial.json",
                         help='Official dataset file')
     parser.add_argument('--prediction_file',
-                        default="/data/nfsdata2/sunzijun/glyce/tasks/cmrc/test_predictions.json",
+                        default="output/CMRC-2018/train/test_predictions.json",
                         help='Your prediction File')
     args = parser.parse_args()
     ground_truth_file = json.load(open(args.dataset_file, 'rb'))

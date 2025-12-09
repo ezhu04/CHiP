@@ -15,12 +15,15 @@ import os
 import pdb
 
 import six
-import tensorflow.compat.v1 as tf
+# import tensorflow.compat.v1 as tf
 import tokenization
 from pypinyin import Style, pinyin
 from tokenizers import BertWordPieceTokenizer
 from tqdm import tqdm
 
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 class SquadExample(object):
     """A single training/test example for simple sequence classification.
@@ -136,7 +139,8 @@ class ChineseFullTokenizer(object):
 #
 def read_squad_examples(input_file, is_training):
     """Read a SQuAD json file into a list of SquadExample."""
-    with tf.gfile.Open(input_file, "r") as reader:
+    # with tf.gfile.Open(input_file, "r") as reader:
+    with open(input_file, "r", encoding='utf-8') as reader:
         input_data = json.load(reader)["data"]
 
     # todo: 10要改回来
@@ -184,7 +188,7 @@ def read_squad_examples(input_file, is_training):
                     orig_answer_text = answer["text"]
 
                     if orig_answer_text not in paragraph_text:
-                        tf.logging.warning("Could not find answer")
+                        logger.warning("Could not find answer")
                     else:
                         answer_offset = paragraph_text.index(orig_answer_text)
                         answer_length = len(orig_answer_text)
@@ -205,7 +209,7 @@ def read_squad_examples(input_file, is_training):
                             cleaned_answer_text = cleaned_answer_text.lower()
                         if actual_text.find(cleaned_answer_text) == -1:
                             pdb.set_trace()
-                            tf.logging.warning("Could not find answer: '%s' vs. '%s'", actual_text, cleaned_answer_text)
+                            logger.warning("Could not find answer: '%s' vs. '%s'", actual_text, cleaned_answer_text)
                             continue
 
                 example = SquadExample(
@@ -217,7 +221,7 @@ def read_squad_examples(input_file, is_training):
                     start_position=start_position,
                     end_position=end_position)
                 examples.append(example)
-    tf.logging.info("**********read_squad_examples complete!**********")
+    logger.info("**********read_squad_examples complete!**********")
 
     return examples
 
@@ -265,10 +269,10 @@ def convert_examples_to_features(bert_path, examples, max_seq_length,
                                  doc_stride, max_query_length, is_training,
                                  vocab_file, do_lower_case):
     """Loads a data file into a list of `InputBatch`s."""
-    with open(os.path.join(bert_path, 'config', 'pinyin_map.json'), encoding='utf8') as fin:
-        PINYIN_DICT = json.load(fin)
-    with open(os.path.join(bert_path, 'config', 'pinyin2tensor.json'), encoding='utf8') as fin:
-        PINYIN2TENSOR = json.load(fin)
+    # with open(os.path.join(bert_path, 'config', 'pinyin_map.json'), encoding='utf8') as fin:
+    #     PINYIN_DICT = json.load(fin)
+    # with open(os.path.join(bert_path, 'config', 'pinyin2tensor.json'), encoding='utf8') as fin:
+    #     PINYIN2TENSOR = json.load(fin)
     all_samples = []
     unique_id = 1000000000
     tokenizer = ChineseFullTokenizer(vocab_file=vocab_file, do_lower_case=do_lower_case)
@@ -300,6 +304,9 @@ def convert_examples_to_features(bert_path, examples, max_seq_length,
         tok_start_position = None
         tok_end_position = None
         if is_training:
+            if example.start_position is None:
+                print("example:", example)
+            # print("example.start_position:", example.start_position)
             tok_start_position = orig_to_tok_index[example.start_position]
             if example.end_position < len(example.doc_tokens) - 1:
                 tok_end_position = orig_to_tok_index[example.end_position + 1] - 1
@@ -366,7 +373,8 @@ def convert_examples_to_features(bert_path, examples, max_seq_length,
             input_span_mask.append(0)
 
             input_ids = tokenizer.convert_tokens_to_ids(tokens)
-            pinyin_ids = convert_pinyin_to_ids(pinyins, PINYIN2TENSOR, PINYIN_DICT)
+            # pinyin_ids = convert_pinyin_to_ids(pinyins, PINYIN2TENSOR, PINYIN_DICT)
+            pinyin_ids = [[0] * 8 for _ in range(len(tokens))] # dummy pinyin_ids since we are no longer using pinyin_embeddings
 
             # The mask has 1 for real tokens and 0 for padding tokens. Only real
             # tokens are attended to.
@@ -406,29 +414,29 @@ def convert_examples_to_features(bert_path, examples, max_seq_length,
                     end_position = tok_end_position - doc_start + doc_offset
 
             if example_index < 3:
-                tf.logging.info("*** Example ***")
-                tf.logging.info("unique_id: %s" % (unique_id))
-                tf.logging.info("example_index: %s" % (example_index))
-                tf.logging.info("doc_span_index: %s" % (doc_span_index))
-                tf.logging.info("tokens: %s" % " ".join(
+                logger.info("*** Example ***")
+                logger.info("unique_id: %s" % (unique_id))
+                logger.info("example_index: %s" % (example_index))
+                logger.info("doc_span_index: %s" % (doc_span_index))
+                logger.info("tokens: %s" % " ".join(
                     [tokenization.printable_text(x) for x in tokens]))
-                tf.logging.info("token_to_orig_map: %s" % " ".join(
+                logger.info("token_to_orig_map: %s" % " ".join(
                     ["%d:%d" % (x, y) for (x, y) in six.iteritems(token_to_orig_map)]))
-                tf.logging.info("token_is_max_context: %s" % " ".join([
+                logger.info("token_is_max_context: %s" % " ".join([
                     "%d:%s" % (x, y) for (x, y) in six.iteritems(token_is_max_context)
                 ]))
-                tf.logging.info("input_ids: %s" % " ".join([str(x) for x in input_ids]))
-                tf.logging.info(
+                logger.info("input_ids: %s" % " ".join([str(x) for x in input_ids]))
+                logger.info(
                     "input_mask: %s" % " ".join([str(x) for x in input_mask]))
-                tf.logging.info(
+                logger.info(
                     "segment_ids: %s" % " ".join([str(x) for x in segment_ids]))
-                tf.logging.info(
+                logger.info(
                     "input_span_mask: %s" % " ".join([str(x) for x in input_span_mask]))
                 if is_training:
                     answer_text = " ".join(tokens[start_position:(end_position + 1)])
-                    tf.logging.info("start_position: %d" % (start_position))
-                    tf.logging.info("end_position: %d" % (end_position))
-                    tf.logging.info(
+                    logger.info("start_position: %d" % (start_position))
+                    logger.info("end_position: %d" % (end_position))
+                    logger.info(
                         "answer: %s" % (tokenization.printable_text(answer_text)))
 
             feature = InputFeatures(
@@ -588,7 +596,7 @@ def get_final_text(pred_text, orig_text, do_lower_case):
     start_position = tok_text.find(pred_text)
     if start_position == -1:
         if False:
-            tf.logging.info(
+            logger.info(
                 "Unable to find text: '%s' in '%s'" % (pred_text, orig_text))
         return orig_text
     end_position = start_position + len(pred_text) - 1
@@ -598,7 +606,7 @@ def get_final_text(pred_text, orig_text, do_lower_case):
 
     if len(orig_ns_text) != len(tok_ns_text):
         if False:
-            tf.logging.info("Length not equal after stripping spaces: '%s' vs '%s'",
+            logger.info("Length not equal after stripping spaces: '%s' vs '%s'",
                             orig_ns_text, tok_ns_text)
         return orig_text
 
@@ -616,7 +624,7 @@ def get_final_text(pred_text, orig_text, do_lower_case):
 
     if orig_start_position is None:
         if False:
-            tf.logging.info("Couldn't map start position")
+            logger.info("Couldn't map start position")
         return orig_text
 
     orig_end_position = None
@@ -627,7 +635,7 @@ def get_final_text(pred_text, orig_text, do_lower_case):
 
     if orig_end_position is None:
         if False:
-            tf.logging.info("Couldn't map end position")
+            logger.info("Couldn't map end position")
         return orig_text
 
     output_text = orig_text[orig_start_position:(orig_end_position + 1)]
@@ -661,8 +669,8 @@ def write_predictions(all_examples, all_features, all_results, n_best_size,
                       max_answer_length, do_lower_case, output_prediction_file,
                       output_nbest_file):
     """Write final predictions to the json file and log-odds of null if needed."""
-    tf.logging.info("Writing predictions to: %s" % (output_prediction_file))
-    tf.logging.info("Writing nbest to: %s" % (output_nbest_file))
+    logger.info("Writing predictions to: %s" % (output_prediction_file))
+    logger.info("Writing nbest to: %s" % (output_nbest_file))
 
     example_index_to_features = collections.defaultdict(list)
     for feature in all_features:
@@ -671,6 +679,8 @@ def write_predictions(all_examples, all_features, all_results, n_best_size,
     unique_id_to_result = {}
     for result in all_results:
         unique_id_to_result[result.unique_id] = result
+
+    print("unique_id_to_result.keys():", sorted(unique_id_to_result.keys()))
 
     _PrelimPrediction = collections.namedtuple(  # pylint: disable=invalid-name
         "PrelimPrediction",
@@ -684,6 +694,9 @@ def write_predictions(all_examples, all_features, all_results, n_best_size,
         prelim_predictions = []
 
         for (feature_index, feature) in enumerate(features):  # multi-trunk
+            if feature.unique_id not in unique_id_to_result:
+                # print(f"feature {feature.unique_id} not in result")
+                continue
             result = unique_id_to_result[feature.unique_id]
             start_indexes = _get_best_indexes(result.start_logits, n_best_size)
             end_indexes = _get_best_indexes(result.end_logits, n_best_size)
@@ -767,7 +780,7 @@ def write_predictions(all_examples, all_features, all_results, n_best_size,
         # just create a nonce prediction in this case to avoid failure.
         if not nbest:
             nbest.append(
-                _NbestPrediction(text="empty", start_logit=0.0, end_logit=0.0))
+                _NbestPrediction(text="empty", start_logit=0.0, end_logit=0.0, start_index=0, end_index=0))
 
         assert len(nbest) >= 1
 
@@ -797,8 +810,14 @@ def write_predictions(all_examples, all_features, all_results, n_best_size,
         all_predictions[example.qas_id] = best_non_null_entry.text
         all_nbest_json[example.qas_id] = nbest_json
 
-    with tf.gfile.GFile(output_prediction_file, "w") as writer:
+    with open(output_prediction_file, "w", encoding='utf-8') as writer:
         writer.write(json.dumps(all_predictions, indent=4, ensure_ascii=False) + "\n")
 
-    with tf.gfile.GFile(output_nbest_file, "w") as writer:
+    with open(output_nbest_file, "w", encoding='utf-8') as writer:
         writer.write(json.dumps(all_nbest_json, indent=4) + "\n")
+
+    # with tf.gfile.GFile(output_prediction_file, "w") as writer:
+    #     writer.write(json.dumps(all_predictions, indent=4, ensure_ascii=False) + "\n")
+
+    # with tf.gfile.GFile(output_nbest_file, "w") as writer:
+    #     writer.write(json.dumps(all_nbest_json, indent=4) + "\n")

@@ -139,3 +139,26 @@ data-bin/
 
 # Experimental Folder
 experimental/*
+
+# NEW THINGS WE HAVE TO DOWNLOAD
+ChineseBERT-base.tar.gz
+ChineseBERT-base/
+cmrc2018_public.zip
+cmrc2018_public/
+output/CMRC-2018/log/
+data/CMRC-2018/train/
+output/dev.json
+output/train.json
+chn/
+output/chn/
+
+# CONFIGS
+bpe-ChineseBERT-base/
+bpe-tone-ChineseBERT-base/
+hc-ChineseBERT-base/
+hc-tone-ChineseBERT-base/
+ChineseBERT-base/
+
+# LOGS AND OUTPUTS IGNORE
+lightning_logs/
+output/CMRC-2018/
