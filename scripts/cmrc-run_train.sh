@@ -1,7 +1,7 @@
 time python3 tasks/CMRC/cmrc_trainer.py \
       --bert_path ChineseBERT-base \
       --data_dir data/CMRC-2018/train \
-      --save_path output/CMRC-2018/bpe_tone-train \
+      --save_path output/CMRC-2018/train \
       --gpus=0,1, \
       --batch_size=8 \
       --lr=3e-5 \
